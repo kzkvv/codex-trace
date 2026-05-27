@@ -87,6 +87,16 @@ docker run --rm -p 1422:1422 \
 # then open http://localhost:1422
 ```
 
+On Windows PowerShell:
+
+```powershell
+docker build -t codex-trace .
+docker run --rm -p 1422:1422 `
+  -v "C:\Users\fl1s\.codex\sessions:/home/app/.codex/sessions:ro" `
+  codex-trace
+# then open http://localhost:1422
+```
+
 Or with Docker Compose:
 
 ```bash

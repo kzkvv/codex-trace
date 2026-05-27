@@ -5,6 +5,7 @@ interface ViewToolbarProps {
   view: ViewState;
   hasSession: boolean;
   onGoToSessions: () => void;
+  onGoToStatistics: () => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
   onOpenSettings: () => void;
@@ -19,6 +20,7 @@ export function ViewToolbar({
   view,
   hasSession,
   onGoToSessions,
+  onGoToStatistics,
   onExpandAll,
   onCollapseAll,
   onOpenSettings,
@@ -44,6 +46,18 @@ export function ViewToolbar({
         Bottom
       </button>
       <span className="view-toolbar__spacer" />
+      <button
+        className={`view-toolbar__btn${view === "statistics" ? " view-toolbar__btn--active" : ""}`}
+        onClick={onGoToStatistics}
+      >
+        Statistics
+      </button>
+      <button
+        className={`view-toolbar__btn${view === "picker" ? " view-toolbar__btn--active" : ""}`}
+        onClick={onGoToSessions}
+      >
+        Sessions
+      </button>
       <button className="view-toolbar__btn" onClick={onOpenSettings} title="Settings (,)">
         <IoMdSettings />
       </button>

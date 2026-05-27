@@ -8,6 +8,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:local": "node ./bin/dev-local.mjs",
+    "backend:local": "node ./bin/dev-local.mjs --backend-only",
+    "debug:docker": "node ./bin/debug-docker.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",

@@ -118,6 +118,10 @@ export interface CodexSessionInfo {
   turn_count: number;
   start_time: string;
   end_time: string | null;
+  input_tokens: number | null;
+  cached_input_tokens: number | null;
+  output_tokens: number | null;
+  reasoning_output_tokens: number | null;
   total_tokens: number | null;
   is_ongoing: boolean;
   /** true when session_meta.source.subagent is set (system-spawned: review, memory_consolidation) */
@@ -138,4 +142,4 @@ export interface SettingsResponse {
   default_dir: string;
 }
 
-export type ViewState = "picker" | "list" | "detail";
+export type ViewState = "picker" | "list" | "detail" | "statistics";
