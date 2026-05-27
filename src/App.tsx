@@ -14,6 +14,7 @@ import { KeybindBar } from "./components/KeybindBar";
 import { ViewToolbar } from "./components/ViewToolbar";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SettingsModal } from "./components/SettingsModal";
+import { StatisticsPage } from "./components/StatisticsPage";
 
 function findToolByCallId(tools: CodexToolCall[], callId: string): CodexToolCall | null {
   for (const tool of tools) {
@@ -112,6 +113,7 @@ export function App() {
   const collapseAll = useCallback(() => clearTools(), [clearTools]);
 
   const goToSessions = useCallback(() => setView("picker"), []);
+  const goToStatistics = useCallback(() => setView("statistics"), []);
 
   const closeWorkerPanel = useCallback(() => setWorkerPanelCallId(null), []);
 
@@ -168,7 +170,7 @@ export function App() {
   return (
     <div className="app">
       {/* Info bar — only when session loaded and not in picker */}
-      {session.sessionPath && view !== "picker" && session.session && (
+      {session.sessionPath && (view === "list" || view === "detail") && session.session && (
         <InfoBar session={session.session} />
       )}
 
@@ -177,6 +179,7 @@ export function App() {
         view={view}
         hasSession={!!session.sessionPath}
         onGoToSessions={goToSessions}
+        onGoToStatistics={goToStatistics}
         onExpandAll={expandAll}
         onCollapseAll={collapseAll}
         onOpenSettings={() => setShowSettings(true)}
@@ -210,6 +213,10 @@ export function App() {
               onSelectSession={handleSelectSession}
               onSearchChange={picker.setSearchQuery}
             />
+          )}
+
+          {view === "statistics" && (
+            <StatisticsPage sessions={picker.allSessions} loading={picker.loading} />
           )}
 
           {view === "list" && session.loading && (

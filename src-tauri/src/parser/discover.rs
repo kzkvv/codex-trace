@@ -21,6 +21,10 @@ pub struct CodexSessionInfo {
     pub turn_count: u32,
     pub start_time: String,
     pub end_time: Option<String>,
+    pub input_tokens: Option<u64>,
+    pub cached_input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub reasoning_output_tokens: Option<u64>,
     pub total_tokens: Option<u64>,
     pub is_ongoing: bool,
     /// true when session_meta.source.subagent is set (system-spawned: review, memory_consolidation)
@@ -217,7 +221,8 @@ fn scan_session_file(path: &Path) -> Option<CodexSessionInfo> {
     let mut turn_count: u32 = 0;
     let mut model: Option<String> = None;
     let mut thread_name: Option<String> = None;
-    let mut total_tokens: Option<u64> = None;
+    let mut token_usage = DiscoveredTokenUsage::default();
+    let mut saw_token_count = false;
     let mut end_time: Option<String> = None;
     let mut spawned_worker_ids: Vec<String> = Vec::new();
     let mut pending_spawn_call_ids: std::collections::HashSet<String> =
@@ -285,19 +290,11 @@ fn scan_session_file(path: &Path) -> Option<CodexSessionInfo> {
                                     .map(|s| s.to_string())
                             });
                         // Codex v0.128.0: task_complete may carry prompt_tokens/completion_tokens/total_tokens.
-                        // Use as fallback when no token_count event was seen.
-                        if total_tokens.is_none() {
-                            total_tokens = payload
-                                .get("total_tokens")
-                                .and_then(|v| v.as_u64())
-                                .or_else(|| {
-                                    let p =
-                                        payload.get("prompt_tokens").and_then(|v| v.as_u64())?;
-                                    let c = payload
-                                        .get("completion_tokens")
-                                        .and_then(|v| v.as_u64())?;
-                                    Some(p + c)
-                                });
+                        // Use these as a fallback when no richer token_count event was seen.
+                        if !saw_token_count {
+                            if let Some(fallback) = token_usage_from_task_complete(payload) {
+                                token_usage.add(&fallback);
+                            }
                         }
                     }
                     "turn_aborted" => {
@@ -313,8 +310,9 @@ fn scan_session_file(path: &Path) -> Option<CodexSessionInfo> {
                             .and_then(|p| p.get("info"))
                             .filter(|v| !v.is_null())
                         {
-                            if let Some(ttu) = info.get("total_token_usage") {
-                                total_tokens = ttu.get("total_tokens").and_then(|v| v.as_u64());
+                            if let Some(total_usage) = info.get("total_token_usage") {
+                                saw_token_count = true;
+                                token_usage = DiscoveredTokenUsage::from_total_usage(total_usage);
                             }
                         }
                     }
@@ -421,7 +419,11 @@ fn scan_session_file(path: &Path) -> Option<CodexSessionInfo> {
         turn_count,
         start_time,
         end_time,
-        total_tokens,
+        input_tokens: token_usage.input_tokens,
+        cached_input_tokens: token_usage.cached_input_tokens,
+        output_tokens: token_usage.output_tokens,
+        reasoning_output_tokens: token_usage.reasoning_output_tokens,
+        total_tokens: token_usage.total_tokens,
         is_ongoing,
         is_external_worker,
         is_inline_worker: false, // set by discover_sessions second pass
@@ -478,6 +480,66 @@ fn output_text(payload: &Value) -> Option<String> {
 fn push_unique(values: &mut Vec<String>, value: String) {
     if !values.contains(&value) {
         values.push(value);
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct DiscoveredTokenUsage {
+    input_tokens: Option<u64>,
+    cached_input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    reasoning_output_tokens: Option<u64>,
+    total_tokens: Option<u64>,
+}
+
+impl DiscoveredTokenUsage {
+    fn from_total_usage(total_usage: &Value) -> Self {
+        Self {
+            input_tokens: opt_u64_field(total_usage, "input_tokens"),
+            cached_input_tokens: opt_u64_field(total_usage, "cached_input_tokens"),
+            output_tokens: opt_u64_field(total_usage, "output_tokens"),
+            reasoning_output_tokens: opt_u64_field(total_usage, "reasoning_output_tokens"),
+            total_tokens: opt_u64_field(total_usage, "total_tokens"),
+        }
+    }
+
+    fn add(&mut self, other: &Self) {
+        self.input_tokens = add_options(self.input_tokens, other.input_tokens);
+        self.cached_input_tokens = add_options(self.cached_input_tokens, other.cached_input_tokens);
+        self.output_tokens = add_options(self.output_tokens, other.output_tokens);
+        self.reasoning_output_tokens =
+            add_options(self.reasoning_output_tokens, other.reasoning_output_tokens);
+        self.total_tokens = add_options(self.total_tokens, other.total_tokens);
+    }
+}
+
+fn token_usage_from_task_complete(payload: &Value) -> Option<DiscoveredTokenUsage> {
+    let prompt_tokens = payload.get("prompt_tokens").and_then(|v| v.as_u64());
+    let completion_tokens = payload.get("completion_tokens").and_then(|v| v.as_u64());
+    let total_tokens = payload
+        .get("total_tokens")
+        .and_then(|v| v.as_u64())
+        .or_else(|| prompt_tokens.zip(completion_tokens).map(|(p, c)| p + c));
+
+    total_tokens.map(|total| DiscoveredTokenUsage {
+        input_tokens: prompt_tokens,
+        cached_input_tokens: Some(0),
+        output_tokens: completion_tokens,
+        reasoning_output_tokens: Some(0),
+        total_tokens: Some(total),
+    })
+}
+
+fn opt_u64_field(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(|v| v.as_u64())
+}
+
+fn add_options(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a + b),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
     }
 }
 
@@ -871,7 +933,39 @@ mod tests {
         let sessions = discover_sessions(tmp.path()).unwrap();
         let session = sessions.iter().find(|s| s.id == "s1").unwrap();
 
+        assert_eq!(session.input_tokens, Some(1500));
+        assert_eq!(session.cached_input_tokens, Some(0));
+        assert_eq!(session.output_tokens, Some(300));
+        assert_eq!(session.reasoning_output_tokens, Some(0));
         assert_eq!(session.total_tokens, Some(1800));
+    }
+
+    #[test]
+    fn reads_token_breakdown_from_token_count() {
+        let tmp = tempdir().unwrap();
+        let day_dir = tmp.path().join("2026/04/30");
+        std::fs::create_dir_all(&day_dir).unwrap();
+        let session_path = day_dir.join("rollout-2026-04-30T10-05-00-breakdown.jsonl");
+        std::fs::write(
+            &session_path,
+            [
+                r#"{"timestamp":"2026-04-30T10:05:00Z","type":"session_meta","payload":{"id":"breakdown","timestamp":"2026-04-30T10:05:00Z"}}"#,
+                r#"{"timestamp":"2026-04-30T10:05:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
+                r#"{"timestamp":"2026-04-30T10:05:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1200,"cached_input_tokens":400,"output_tokens":300,"reasoning_output_tokens":50,"total_tokens":1500}}}}"#,
+                r#"{"timestamp":"2026-04-30T10:05:03Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-1","completed_at":1746007503.0}}"#,
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+
+        let sessions = discover_sessions(tmp.path()).unwrap();
+        let session = sessions.iter().find(|s| s.id == "breakdown").unwrap();
+
+        assert_eq!(session.input_tokens, Some(1200));
+        assert_eq!(session.cached_input_tokens, Some(400));
+        assert_eq!(session.output_tokens, Some(300));
+        assert_eq!(session.reasoning_output_tokens, Some(50));
+        assert_eq!(session.total_tokens, Some(1500));
     }
 
     // Codex v0.131.0 (PR #22268): collab_agent_spawn_end event renamed new_thread_id → new_session_id.

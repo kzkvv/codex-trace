@@ -13,6 +13,8 @@ src-tauri/gen/
 Thumbs.db
 
 # Editor
-.idea/
+.idea/*
+!.idea/runConfigurations/
+!.idea/runConfigurations/*.xml
 .vscode/
 *.swp

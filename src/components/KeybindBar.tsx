@@ -30,6 +30,8 @@ const detailKeys: KeyHint[] = [
   { key: "q/Esc", label: "back" },
 ];
 
+const statisticsKeys: KeyHint[] = [];
+
 function getKeys(view: ViewState): KeyHint[] {
   switch (view) {
     case "picker":
@@ -38,6 +40,8 @@ function getKeys(view: ViewState): KeyHint[] {
       return listKeys;
     case "detail":
       return detailKeys;
+    case "statistics":
+      return statisticsKeys;
   }
 }
 
